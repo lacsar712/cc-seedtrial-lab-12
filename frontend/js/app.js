@@ -34,13 +34,14 @@ createApp({
     const certificates = ref([]);
     const locks = ref([]);
     const audits = ref([]);
+    const authzTraces = ref([]);
     const history = ref([]);
     const seasonBoard = ref(null);
     const selectedSeason = ref(null);
     const molabInfo = ref({});
     const weatherInfo = ref({});
     const stubMsg = ref("");
-    const lockKey = ref("cert:1:1");
+    const lockKey = ref("只读写证互斥");
     const compareVarietyId = ref(null);
     const compareResult = ref(null);
     const matrixRows = ref([]);
@@ -86,6 +87,7 @@ createApp({
       certificates.value = (await api.get("/api/certificates")).items;
       locks.value = (await api.get("/api/locks")).items;
       audits.value = (await api.get("/api/audit/logs")).items;
+      authzTraces.value = (await api.get("/api/audit/authz_traces")).items;
       history.value = (await api.get("/api/audit/history")).items;
       molabInfo.value = await api.get("/api/stubs/molecular_lab/");
       weatherInfo.value = await api.get("/api/stubs/weather_station/");
@@ -161,7 +163,16 @@ createApp({
         flashOk("正式证已发");
         certificates.value = (await api.get("/api/certificates")).items;
         overview.value = await api.get("/api/dashboard/overview");
-      } catch (e) { flashErr(e); }
+        audits.value = (await api.get("/api/audit/logs")).items;
+        authzTraces.value = (await api.get("/api/audit/authz_traces")).items;
+      } catch (e) {
+        flashErr(e);
+        // 拒写（403 只读错位 / 409 互斥败阵）后立刻刷新审计裁决，避免页面停留在旧的假绿印象。
+        try {
+          audits.value = (await api.get("/api/audit/logs")).items;
+          authzTraces.value = (await api.get("/api/audit/authz_traces")).items;
+        } catch (_) { /* 审计刷新失败不掩盖原始拒写错误 */ }
+      }
     }
     async function promoteCert() {
       try {
@@ -256,7 +267,7 @@ createApp({
     return {
       TABS, authed, user, tab, flash, flashErrFlag, canDispatch,
       overview, seasons, varieties, plots, traits, phenotypes, dusList, certificates,
-      locks, audits, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
+      locks, audits, authzTraces, history, seasonBoard, selectedSeason, molabInfo, weatherInfo, stubMsg,
       lockKey, compareVarietyId, compareResult, matrixRows, coverageRows, fieldbook, readyQueue,
       loginForm, seasonForm, phenoForm, dusForm, certForm,
       doLogin, logout, refreshAll, loadPlots, loadPheno, loadSeasonBoard, formatMap, formatMeans,
@@ -272,7 +283,7 @@ createApp({
       <div class="field"><label>账号</label><input v-model="loginForm.username" /></div>
       <div class="field"><label>密码</label><input type="password" v-model="loginForm.password" /></div>
       <button class="btn accent" style="width:100%;margin-top:.8rem" @click="doLogin">登录</button>
-      <p class="hint">dispatcher / seedtrial</p>
+      <p class="hint">调度 dispatcher / seedtrial · 只读观察员 observer / seedtrial（正式证禁写）</p>
     </div>
     <div v-if="flash" class="flash" :class="{err: flashErrFlag}">{{ flash }}</div>
   </div>

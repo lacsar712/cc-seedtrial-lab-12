@@ -28,9 +28,12 @@ def sha_password(pw: str) -> str:
 
 def connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    # timeout/busy_timeout：seedtrial-12 并发双请求与 P6(>110) 压迫下，
+    # 写者在 SQLite 写锁上排队等待而非立即 OperationalError: database is locked。
+    conn = sqlite3.connect(DB_PATH, check_same_thread=False, timeout=30.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA busy_timeout=30000")
     return conn
 
 
@@ -179,6 +182,10 @@ def init_db(force: bool = False) -> None:
     if force and DB_PATH.exists():
         DB_PATH.unlink()
     with connect() as conn:
+        # WAL + NORMAL：并发读不阻塞写、写者串行排队，支撑 seedtrial-12
+        # 并发双请求脚本 race_st_f12_ro 的 P6(>110) 压迫段。
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("PRAGMA synchronous=NORMAL")
         conn.executescript(SCHEMA)
         if conn.execute("SELECT COUNT(*) c FROM users").fetchone()["c"] == 0:
             _seed(conn)
